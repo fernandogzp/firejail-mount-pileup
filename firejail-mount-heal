@@ -1,0 +1,38 @@
+#!/bin/bash
+# firejail-mount-heal: undo the pile of stacked mounts that firejail 0.9.72 can leave on the host.
+#
+# firejail 0.9.72 makes /run/firejail/firejail.ro.dir read-only by bind-mounting it on itself in the HOST mount
+# namespace, and skips that step only when the directory already looks read-only. /run is a shared mount. When several
+# sandboxes start at the same moment with no such mount yet, each one binds, and the mounts stack. Every later firejail
+# start reads the mount table several times, so every start gets slower. Fixed upstream in 0.9.74 (PR #6307).
+#
+# If the pile is larger than FJH_MAX, this unmounts all of it and starts one sandbox, alone, to leave the single mount.
+# Running sandboxes are not touched: each lives in its own mount namespace.
+# A small pile is left alone: it is harmless, and unmounting it would only reopen the race.
+# Settings (environment): FJH_MAX (50), FJH_UMOUNT ("sudo -n umount -R"), FJH_PLANT (one firejail run),
+# FJH_ALERT (a command called as: <command> <warn|crit> firejail-mounts <message>; none by default),
+# FJH_DIR and FJH_MOUNTINFO (for tests).
+set -u
+D=${FJH_DIR:-/run/firejail/firejail.ro.dir}
+MI=${FJH_MOUNTINFO:-/proc/self/mountinfo}
+MAX=${FJH_MAX:-50}
+ALERT=${FJH_ALERT:-}
+alert() { [ -z "$ALERT" ] || $ALERT "$@"; }
+UMOUNT=${FJH_UMOUNT:-sudo -n umount -R}
+PLANT=${FJH_PLANT:-firejail --quiet --noprofile --net=none /bin/true}
+count() { local c; c=$(grep -c " $D " "$MI" 2>/dev/null); echo "${c:-0}"; }
+
+n=$(count)
+if [ "$n" -le "$MAX" ]; then echo "firejail mounts: $n (ok, heal above $MAX)"; exit 0; fi
+t0=$(date +%s)
+# shellcheck disable=SC2086  # UMOUNT and PLANT are command lines on purpose
+timeout 600 $UMOUNT "$D"; urc=$?
+# shellcheck disable=SC2086
+timeout 60 $PLANT; prc=$?
+after=$(count)
+msg="firejail mount pile-up healed: $n stacked mounts of $D → $after in $(( $(date +%s) - t0 )) s (umount rc=$urc, plant rc=$prc)."
+echo "$msg"
+# shellcheck disable=SC2086  # ALERT is a command line on purpose
+if [ "$after" -gt "$MAX" ]; then alert crit firejail-mounts "firejail mount pile-up NOT healed: $n → $after (umount rc=$urc). Every sandbox start is slow. By hand: sudo umount -R $D"; exit 1; fi
+alert warn firejail-mounts "$msg"
+exit 0

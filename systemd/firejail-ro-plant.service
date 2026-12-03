@@ -1,0 +1,16 @@
+[Unit]
+Description=firejail: leave the single read-only mount in place before many sandboxes start together
+After=local-fs.target
+# Add the units that start your sandboxes, so this runs first:
+# Before=my-sandboxed.service
+
+[Service]
+Type=oneshot
+# Set this to a normal user that may run firejail. The unit fails until you do.
+User=CHANGE_ME
+ExecStart=/usr/bin/firejail --quiet --noprofile --net=none /bin/true
+TimeoutStartSec=60
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
