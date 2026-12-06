@@ -93,6 +93,8 @@ The real fix is a firejail with PR #6307. Use these only until your distribution
 
 ## Tests
 
+The same lint and tests run on GitHub on every push: see [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+
 `bash test.sh` checks the logic of `firejail-mount-heal` with fake commands: no root, no mounts, no firejail.
 This is its real output:
 
